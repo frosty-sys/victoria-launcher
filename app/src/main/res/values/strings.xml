@@ -440,4 +440,92 @@
     <string name="settings_strip_follows_detail">Dragging past A or Z pushes the letters along with your finger and keeps the list open. Past Z goes to the end of the list</string>
     <string name="settings_release_to_launch">Release to open</string>
     <string name="settings_release_to_launch_detail">Slide off the letters onto the apps and let go on one to open it; letting go anywhere else closes the list</string>
+
+    <!-- Adaptive Icon Shapes -->
+    <string name="icon_shape_squircle">Squircle</string>
+    <string name="icon_shape_teardrop">Teardrop</string>
+    <string name="icon_shape_pebble">Pebble</string>
+
+    <!-- Dark Theme -->
+    <string name="dark_theme_title">Dark theme</string>
+    <string name="dark_theme_system">Use device theme</string>
+    <string name="dark_theme_light">Light</string>
+    <string name="dark_theme_dark">Dark</string>
+
+    <!-- Niagara-Style Settings Categories & Items -->
+    <string name="niagara_features">Features</string>
+    <string name="niagara_look">Look</string>
+    <string name="niagara_wallpapers">Wallpapers</string>
+    <string name="niagara_layout_gestures">Layout &amp; gestures</string>
+    <string name="niagara_advanced">Advanced</string>
+    <string name="niagara_widget">Victoria widget</string>
+    <string name="niagara_music_apps">Music apps</string>
+    <string name="niagara_usage_breaker">Usage Breaker</string>
+    <string name="niagara_for_power_users">For power users</string>
+    <string name="niagara_enable_button">Victoria button</string>
+    <string name="niagara_quick_lock">Quick-lock gesture</string>
+    <string name="niagara_suggest_often_used">Suggest often used apps</string>
+    <string name="niagara_sort_by_usage">Sort all apps by usage</string>
+    <string name="niagara_allow_rotation">Allow home screen rotation</string>
+    <string name="niagara_haptic_feedback">Allow haptic feedback</string>
+    <string name="niagara_auto_categorize">Auto-categorize apps</string>
+    <string name="niagara_home_clock">Clock, date &amp; battery</string>
+    <string name="niagara_screen_time_widget">Screen time widget</string>
+    <string name="niagara_offset_wallpaper">Offset wallpaper</string>
+    <string name="niagara_dim_wallpaper">Dim wallpaper</string>
+    <string name="niagara_hide_status_bar">Hide status bar</string>
+    <string name="niagara_hide_alphabet">Hide alphabet</string>
+    <string name="niagara_hide_favourite_names">Hide names of favourites</string>
+    <string name="niagara_text_colour">Text colour</string>
+    <string name="niagara_backup_restore">Backup &amp; Restore</string>
+    <string name="niagara_changelog">Changelog</string>
+    <string name="niagara_change_default">Change default launcher</string>
+    <string name="niagara_uninstall_launcher">Uninstall launcher</string>
+    <string name="niagara_restart_launcher">Restart launcher</string>
+    <string name="niagara_open_source_licences">Open source licences</string>
+
+    <!-- App Context Bottom Sheet -->
+    <string name="sheet_edit_favourites">Edit favourites</string>
+    <string name="sheet_add_favourite">Add to favourites</string>
+    <string name="sheet_remove_favourite">Remove from favourites</string>
+    <string name="sheet_screen_time">Screen time</string>
+    <string name="sheet_add_to_category">Add to category</string>
+    <string name="sheet_uninstall">Uninstall</string>
+    <string name="sheet_advanced">Advanced</string>
+    <string name="sheet_app_popup">App shortcuts</string>
+    <string name="sheet_edit_icon_name">Edit icon/name</string>
+    <string name="sheet_hide_from_list">Hide from app list</string>
+    <string name="sheet_victoria_settings">Victoria settings</string>
+
+    <!-- Screen Time & Usage Breaker -->
+    <string name="screen_time_title">Screen time</string>
+    <string name="screen_time_enable">Enable usage access</string>
+    <string name="screen_time_no_data">No usage yet today</string>
+    <string name="usage_breaker_dialog_title">Take a breather?</string>
+    <string name="usage_breaker_take_break">Take a break</string>
+    <string name="usage_breaker_continue">Open anyway</string>
+    <string name="usage_breaker_limit">Daily limit</string>
+
+    <!-- Categories & Home Sections -->
+    <string name="categories_view_az">A-Z</string>
+    <string name="categories_view_grouped">Categories</string>
+    <string name="applist_view_az">A–Z</string>
+    <string name="applist_view_categories">Categories</string>
+    <string name="home_often_used">Often used</string>
+    <string name="home_often_used_title">Often used</string>
+    <string name="home_music_apps_title">Music apps</string>
+    <string name="home_music_connected">Audio connected</string>
+    <string name="category_picker_title">Category for %1$s</string>
+    <string name="category_auto_reset">Auto</string>
+    <string name="category_folders_section">Home folders</string>
+
+    <!-- Wallpapers -->
+    <string name="wallpaper_apply">Apply</string>
+    <string name="wallpaper_apply_home">Home screen</string>
+    <string name="wallpaper_apply_lock">Lock screen</string>
+    <string name="wallpaper_apply_both">Home &amp; lock</string>
+    <string name="wallpaper_apply_launcher">Launcher only</string>
+    <string name="wallpaper_applied">Wallpaper applied</string>
+    <string name="wallpaper_reset_system">Use system wallpaper</string>
+    <string name="wallpaper_4k_badge">4K</string>
 </resources>

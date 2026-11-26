@@ -20,6 +20,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
 import dev.victorialauncher.data.AppFont
+import dev.victorialauncher.data.DarkThemeMode
 import dev.victorialauncher.data.IconShape
 import dev.victorialauncher.media.NowPlayingListenerService
 import dev.victorialauncher.service.StatusBarFader
@@ -146,7 +147,8 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            VictoriaTheme(font = font, fontFile = fontFile) {
+            val darkThemeMode by app.prefs.darkThemeMode.collectAsState(initial = DarkThemeMode.SYSTEM)
+            VictoriaTheme(font = font, fontFile = fontFile, darkThemeMode = darkThemeMode) {
                 CompositionLocalProvider(LocalIconConfig provides iconConfig) {
                     VictoriaNavHost(
                         app = app,

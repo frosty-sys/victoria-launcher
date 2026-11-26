@@ -225,14 +225,22 @@ fun EdgeScrubber(
                             outward = bellPx * gain + pullPx() * gain
                         }
 
-                        // Position only — the glyph is never scaled.
+                        // Draw-phase only motion + crisp wave crest emphasis.
                         translationX = if (side == EdgeSide.LEFT) outward else -outward
                         translationY = shiftPx()
-                        alpha = 0.55f + 0.45f * gain
+                        val letterScale = 1f + 0.32f * gain
+                        scaleX = letterScale
+                        scaleY = letterScale
+                        alpha = 0.6f + 0.4f * gain
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(text = c.toString(), fontSize = 13.sp, color = Color.White)
+                Text(
+                    text = c.toString(),
+                    fontSize = 13.sp,
+                    color = Color.White,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                )
             }
         }
     }

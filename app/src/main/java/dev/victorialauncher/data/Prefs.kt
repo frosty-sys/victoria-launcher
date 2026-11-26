@@ -114,7 +114,7 @@ enum class TextColorMode { AUTO, LIGHT, DARK, MATERIAL, CUSTOM }
  * The rest re-mask an adaptive icon's own layers; an icon that is not adaptive has no safe
  * zone to cut into, so it is left as it is whatever this says.
  */
-enum class IconShape { SYSTEM, CIRCLE, ROUNDED, SQUARE }
+enum class IconShape { SYSTEM, CIRCLE, SQUIRCLE, ROUNDED, TEARDROP, PEBBLE, SQUARE }
 
 /** When the A-Z strip shows on the home screen itself. */
 enum class AzStripVisibility { NEVER, LANDSCAPE, ALWAYS }
@@ -263,6 +263,18 @@ class Prefs(private val context: Context) {
         val STATUS_BAR_PEEK_SECONDS = intPreferencesKey("status_bar_peek_seconds")
         val AZ_BAND_TOP_FRACTION = floatPreferencesKey("az_band_top_fraction")
         val AZ_BAND_HEIGHT_FRACTION = floatPreferencesKey("az_band_height_fraction")
+        val DARK_THEME_MODE = stringPreferencesKey("dark_theme_mode")
+        val SHOW_HOME_CLOCK = booleanPreferencesKey("show_home_clock")
+        val SHOW_SCREEN_TIME_WIDGET = booleanPreferencesKey("show_screen_time_widget")
+        val AUTO_CATEGORIZE_APPS = booleanPreferencesKey("auto_categorize_apps")
+        val CATEGORY_OVERRIDES = stringPreferencesKey("category_overrides")
+        val SUGGEST_OFTEN_USED = booleanPreferencesKey("suggest_often_used")
+        val MUSIC_APPS = stringSetPreferencesKey("music_apps")
+        val USAGE_BREAKER_ENABLED = booleanPreferencesKey("usage_breaker_enabled")
+        val USAGE_BREAKER_MINUTES = intPreferencesKey("usage_breaker_minutes")
+        val VICTORIA_BUTTON_ENABLED = booleanPreferencesKey("victoria_button_enabled")
+        val OFFSET_WALLPAPER = booleanPreferencesKey("offset_wallpaper")
+        val SELECTED_WALLPAPER_ID = stringPreferencesKey("selected_wallpaper_id")
     }
 
     /** Every padding a user can set by hand; their presence is what retires the first-run layout. */
@@ -525,12 +537,12 @@ class Prefs(private val context: Context) {
     }.distinctUntilChanged()
 
     val scrubStyle: Flow<ScrubStyle> = data.map {
-        runCatching { ScrubStyle.valueOf(it[Keys.SCRUB_STYLE] ?: ScrubStyle.BELL.name) }.getOrDefault(ScrubStyle.BELL)
+        runCatching { ScrubStyle.valueOf(it[Keys.SCRUB_STYLE] ?: ScrubStyle.RIPPLE.name) }.getOrDefault(ScrubStyle.RIPPLE)
     }.distinctUntilChanged()
 
     val scrubBubbleShape: Flow<ScrubBubbleShape> = data.map {
-        runCatching { ScrubBubbleShape.valueOf(it[Keys.SCRUB_BUBBLE_SHAPE] ?: ScrubBubbleShape.ROUNDED.name) }
-            .getOrDefault(ScrubBubbleShape.ROUNDED)
+        runCatching { ScrubBubbleShape.valueOf(it[Keys.SCRUB_BUBBLE_SHAPE] ?: ScrubBubbleShape.CIRCLE.name) }
+            .getOrDefault(ScrubBubbleShape.CIRCLE)
     }.distinctUntilChanged()
 
     val scrubReachPercent: Flow<Int> =
@@ -547,16 +559,9 @@ class Prefs(private val context: Context) {
     }.distinctUntilChanged()
 
     /** Keep the A-Z strip on screen even when the app list is closed. */
-    /**
-     * When the strip sits on the home screen with no app list open.
-     *
-     * Reads the old on/off answer when this has not been set, so nobody's strip appears or
-     * disappears on update. LANDSCAPE is for a phone in a car mount, where the strip earns
-     * the room it takes and upright it does not.
-     */
     val azStripVisibility: Flow<AzStripVisibility> = data.map { pref ->
         pref[Keys.AZ_STRIP_VISIBILITY]?.let { runCatching { AzStripVisibility.valueOf(it) }.getOrNull() }
-            ?: if (pref[Keys.ALWAYS_SHOW_AZ] == true) AzStripVisibility.ALWAYS else AzStripVisibility.NEVER
+            ?: if (pref[Keys.ALWAYS_SHOW_AZ] == false) AzStripVisibility.NEVER else AzStripVisibility.ALWAYS
     }.distinctUntilChanged()
 
     /** The A-Z strip inside the app list; the edge gesture still works without it. */
@@ -609,10 +614,10 @@ class Prefs(private val context: Context) {
 
     /** Opening the app list by swiping up from the home screen. */
     val swipeUpOpensList: Flow<Boolean> =
-        data.map { it[Keys.SWIPE_UP_OPENS_LIST] ?: false }.distinctUntilChanged()
+        data.map { it[Keys.SWIPE_UP_OPENS_LIST] ?: true }.distinctUntilChanged()
 
     val appListSearchEnabled: Flow<Boolean> =
-        data.map { it[Keys.APPLIST_SEARCH_ENABLED] ?: false }.distinctUntilChanged()
+        data.map { it[Keys.APPLIST_SEARCH_ENABLED] ?: true }.distinctUntilChanged()
 
     /** Within thumb reach on a tall phone, rather than up by the status bar. */
     val appListSearchBottom: Flow<Boolean> =
@@ -773,7 +778,7 @@ class Prefs(private val context: Context) {
      * launcher does not reach a search engine because you stopped typing.
      */
     val webSearchFallback: Flow<Boolean> =
-        data.map { it[Keys.WEB_SEARCH_FALLBACK] ?: false }.distinctUntilChanged()
+        data.map { it[Keys.WEB_SEARCH_FALLBACK] ?: true }.distinctUntilChanged()
 
     /** Whether swiping up puts the cursor in the search box rather than only opening the list. */
     val swipeUpOpensSearch: Flow<Boolean> =
@@ -1558,6 +1563,94 @@ class Prefs(private val context: Context) {
             if (pref[Keys.LAYOUT_DEFAULTS_VERSION] == null) {
                 pref[Keys.LAYOUT_DEFAULTS_VERSION] = if (pref.asMap().isEmpty()) 1 else 0
             }
+        }
+    }
+
+    val darkThemeMode: Flow<DarkThemeMode> = data.map { pref ->
+        pref[Keys.DARK_THEME_MODE]?.let { runCatching { DarkThemeMode.valueOf(it) }.getOrNull() }
+            ?: DarkThemeMode.SYSTEM
+    }.distinctUntilChanged()
+
+    val niagaraConfig: Flow<NiagaraConfig> = data.map { pref ->
+        val rawOverrides = jsonToMap(pref[Keys.CATEGORY_OVERRIDES])
+        val parsedOverrides = buildMap<String, AppCategory> {
+            rawOverrides.forEach { (k, v) ->
+                AppCategory.fromNameOrNull(v)?.let { put(k, it) }
+            }
+        }
+        NiagaraConfig(
+            darkThemeMode = pref[Keys.DARK_THEME_MODE]
+                ?.let { runCatching { DarkThemeMode.valueOf(it) }.getOrNull() }
+                ?: DarkThemeMode.SYSTEM,
+            showHomeClock = pref[Keys.SHOW_HOME_CLOCK] ?: true,
+            showScreenTimeWidget = pref[Keys.SHOW_SCREEN_TIME_WIDGET] ?: true,
+            autoCategorizeApps = pref[Keys.AUTO_CATEGORIZE_APPS] ?: false,
+            categoryOverrides = parsedOverrides,
+            suggestOftenUsed = pref[Keys.SUGGEST_OFTEN_USED] ?: false,
+            musicApps = pref[Keys.MUSIC_APPS] ?: emptySet(),
+            usageBreakerEnabled = pref[Keys.USAGE_BREAKER_ENABLED] ?: false,
+            usageBreakerMinutes = (pref[Keys.USAGE_BREAKER_MINUTES] ?: 60).coerceIn(15, 240),
+            victoriaButtonEnabled = pref[Keys.VICTORIA_BUTTON_ENABLED] ?: true,
+            offsetWallpaper = pref[Keys.OFFSET_WALLPAPER] ?: false,
+            selectedWallpaperId = pref[Keys.SELECTED_WALLPAPER_ID],
+        )
+    }.distinctUntilChanged()
+
+    suspend fun setDarkThemeMode(mode: DarkThemeMode) {
+        context.dataStore.edit { it[Keys.DARK_THEME_MODE] = mode.name }
+    }
+
+    suspend fun setShowHomeClock(v: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_HOME_CLOCK] = v }
+    }
+
+    suspend fun setShowScreenTimeWidget(v: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_SCREEN_TIME_WIDGET] = v }
+    }
+
+    suspend fun setAutoCategorizeApps(v: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_CATEGORIZE_APPS] = v }
+    }
+
+    suspend fun setCategoryOverride(appKey: String, category: AppCategory?) {
+        context.dataStore.edit { pref ->
+            val current = jsonToMap(pref[Keys.CATEGORY_OVERRIDES]).toMutableMap()
+            if (category == null) current.remove(appKey) else current[appKey] = category.name
+            pref[Keys.CATEGORY_OVERRIDES] = mapToJson(current)
+        }
+    }
+
+    suspend fun setSuggestOftenUsed(v: Boolean) {
+        context.dataStore.edit { it[Keys.SUGGEST_OFTEN_USED] = v }
+    }
+
+    suspend fun setMusicApp(appKey: String, enabled: Boolean) {
+        context.dataStore.edit { pref ->
+            val current = pref[Keys.MUSIC_APPS] ?: emptySet()
+            pref[Keys.MUSIC_APPS] = if (enabled) current + appKey else current - appKey
+        }
+    }
+
+    suspend fun setUsageBreakerEnabled(v: Boolean) {
+        context.dataStore.edit { it[Keys.USAGE_BREAKER_ENABLED] = v }
+    }
+
+    suspend fun setUsageBreakerMinutes(minutes: Int) {
+        context.dataStore.edit { it[Keys.USAGE_BREAKER_MINUTES] = minutes.coerceIn(15, 240) }
+    }
+
+    suspend fun setVictoriaButtonEnabled(v: Boolean) {
+        context.dataStore.edit { it[Keys.VICTORIA_BUTTON_ENABLED] = v }
+    }
+
+    suspend fun setOffsetWallpaper(v: Boolean) {
+        context.dataStore.edit { it[Keys.OFFSET_WALLPAPER] = v }
+    }
+
+    suspend fun setSelectedWallpaperId(id: String?) {
+        context.dataStore.edit { pref ->
+            if (id == null) pref.remove(Keys.SELECTED_WALLPAPER_ID)
+            else pref[Keys.SELECTED_WALLPAPER_ID] = id
         }
     }
 

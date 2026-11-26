@@ -64,6 +64,8 @@ data class AppInfo(
      * because the system's own answer to the tap is what explains it and offers the way back.
      */
     val unavailable: Boolean = false,
+    /** Automatically detected logical category (Social, Media, Tools, etc.). */
+    val category: AppCategory = AppCategory.OTHER,
 ) {
     // Held rather than derived: this is the map key for overrides, favorites and list item
     // keys, so it is asked for several times per visible row per frame while scrubbing, and

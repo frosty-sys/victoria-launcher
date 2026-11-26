@@ -36,9 +36,15 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import dev.victorialauncher.MainActivity
 import dev.victorialauncher.TypedKey
 import dev.victorialauncher.VictoriaApp
 import android.widget.Toast
@@ -73,12 +79,19 @@ import dev.victorialauncher.ui.common.clearIconCache
 import dev.victorialauncher.ui.common.encodePackOverride
 import dev.victorialauncher.ui.common.warmIconCache
 import dev.victorialauncher.ui.common.iconCacheGeneration
+import dev.victorialauncher.data.NiagaraConfig
 import dev.victorialauncher.ui.home.FavoriteEntry
 import dev.victorialauncher.ui.home.HomeRoute
 import dev.victorialauncher.ui.home.HomeSettings
+import dev.victorialauncher.ui.settings.AdvancedSettingsScreen
 import dev.victorialauncher.ui.settings.AppPickerScreen
+import dev.victorialauncher.ui.settings.FeaturesSettingsScreen
 import dev.victorialauncher.ui.settings.FolderAppsScreen
 import dev.victorialauncher.ui.settings.HiddenAppsScreen
+import dev.victorialauncher.ui.settings.LookSettingsScreen
+import dev.victorialauncher.ui.settings.MusicAppsPickerScreen
+import dev.victorialauncher.ui.settings.NiagaraSettingsHubScreen
+import dev.victorialauncher.ui.settings.WallpaperGalleryScreen
 import dev.victorialauncher.ui.theme.DEFAULT_SHADOW_STRENGTH
 import dev.victorialauncher.ui.settings.ManageFavoritesScreen
 import dev.victorialauncher.ui.settings.SettingsScreen
@@ -319,11 +332,11 @@ fun VictoriaNavHost(
     val nowPlayingHeightDp by app.prefs.nowPlayingHeightDp.collectAsState(initial = 64)
     val homePaddings by app.prefs.homePaddings.collectAsState(initial = HomePaddings.Default)
     val edgeSide by app.prefs.edgeSide.collectAsState(initial = EdgeSide.RIGHT)
-    val scrubStyle by app.prefs.scrubStyle.collectAsState(initial = ScrubStyle.BELL)
-    val scrubBubbleShape by app.prefs.scrubBubbleShape.collectAsState(initial = ScrubBubbleShape.ROUNDED)
+    val scrubStyle by app.prefs.scrubStyle.collectAsState(initial = ScrubStyle.RIPPLE)
+    val scrubBubbleShape by app.prefs.scrubBubbleShape.collectAsState(initial = ScrubBubbleShape.CIRCLE)
     val scrubReachPercent by app.prefs.scrubReachPercent.collectAsState(initial = 100)
     val rippleParams by app.prefs.rippleParams.collectAsState(initial = RippleParams())
-    val azStripVisibility by app.prefs.azStripVisibility.collectAsState(initial = AzStripVisibility.NEVER)
+    val azStripVisibility by app.prefs.azStripVisibility.collectAsState(initial = AzStripVisibility.ALWAYS)
     val showAlphabet by app.prefs.showAlphabet.collectAsState(initial = true)
     val alignRight by app.prefs.alignRight.collectAsState(initial = false)
     val dimWallpaperAlpha by app.prefs.dimWallpaperAlpha.collectAsState(initial = 0.35f)
@@ -342,10 +355,11 @@ fun VictoriaNavHost(
     val widgetIds by app.prefs.widgetIds.collectAsState(initial = emptyList())
     val widgetSidePaddingDp by app.prefs.widgetSidePaddingDp.collectAsState(initial = sidePaddingDp)
     val widgetOffsetXDp by app.prefs.widgetOffsetXDp.collectAsState(initial = 0)
-    val swipeUpOpensList by app.prefs.swipeUpOpensList.collectAsState(initial = false)
-    val appListSearchEnabled by app.prefs.appListSearchEnabled.collectAsState(initial = false)
+    val swipeUpOpensList by app.prefs.swipeUpOpensList.collectAsState(initial = true)
+    val appListSearchEnabled by app.prefs.appListSearchEnabled.collectAsState(initial = true)
     val appListSearchBottom by app.prefs.appListSearchBottom.collectAsState(initial = false)
     val sectionTopPercent by app.prefs.sectionTopPercent.collectAsState(initial = 26)
+    val niagaraConfig by app.prefs.niagaraConfig.collectAsState(initial = NiagaraConfig())
     val closeFolderOnLaunch by app.prefs.closeFolderOnLaunch.collectAsState(initial = false)
     val showListHeaders by app.prefs.showListHeaders.collectAsState(initial = true)
     val showSettingsRow by app.prefs.showSettingsRow.collectAsState(initial = true)
@@ -691,7 +705,14 @@ fun VictoriaNavHost(
         }
     }
 
-    NavHost(navController = navController, startDestination = "home") {
+    NavHost(
+        navController = navController,
+        startDestination = "home",
+        enterTransition = { fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 14 } },
+        exitTransition = { fadeOut(tween(180)) },
+        popEnterTransition = { fadeIn(tween(200)) },
+        popExitTransition = { fadeOut(tween(180)) + slideOutHorizontally(tween(220)) { it / 14 } },
+    ) {
         composable("home") {
             HomeRoute(
                 cornerButtonApp = cornerButtonKey
@@ -753,10 +774,161 @@ fun VictoriaNavHost(
                     }
                 },
                 onNavigate = { route -> navController.navigate(route) },
+                niagaraConfig = niagaraConfig,
+                onSetCategoryOverride = { key, category ->
+                    scope.launch { app.prefs.setCategoryOverride(key, category) }
+                },
             )
         }
 
         composable("settings") {
+            NiagaraSettingsHubScreen(
+                onOpenFeatures = { navController.navigate("settings/features") },
+                onOpenLook = { navController.navigate("settings/look") },
+                onOpenWallpapers = { navController.navigate("settings/wallpapers") },
+                onOpenLayoutAndGestures = { navController.navigate("settings/all") },
+                onOpenAdvanced = { navController.navigate("settings/advanced") },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable("settings/features") {
+            FeaturesSettingsScreen(
+                niagaraConfig = niagaraConfig,
+                hiddenCount = hiddenShownCount,
+                nowPlayingEnabled = nowPlayingEnabled,
+                notificationBadges = notificationBadges,
+                notificationPreviews = notificationPreviews,
+                doubleTapToLock = doubleTapToLock,
+                sortByUsage = sortByUsage,
+                allowRotation = allowRotation,
+                hapticsEnabled = hapticsEnabled,
+                onSetShowHomeClock = { scope.launch { app.prefs.setShowHomeClock(it) } },
+                onSetShowScreenTimeWidget = { scope.launch { app.prefs.setShowScreenTimeWidget(it) } },
+                onSetNowPlayingEnabled = { scope.launch { app.prefs.setNowPlayingEnabled(it) } },
+                onAddSystemWidget = { widgetActions.onAddWidget() },
+                onSetNotificationBadges = { scope.launch { app.prefs.setNotificationBadges(it) } },
+                onSetNotificationPreviews = { scope.launch { app.prefs.setNotificationPreviews(it) } },
+                onOpenNotificationAccess = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                onOpenHiddenApps = { navController.navigate("settings/hidden") },
+                onSetAutoCategorize = { scope.launch { app.prefs.setAutoCategorizeApps(it) } },
+                onOpenMusicApps = { navController.navigate("settings/music_apps") },
+                onSetUsageBreakerEnabled = { scope.launch { app.prefs.setUsageBreakerEnabled(it) } },
+                onSetUsageBreakerMinutes = { scope.launch { app.prefs.setUsageBreakerMinutes(it) } },
+                onSetVictoriaButtonEnabled = { scope.launch { app.prefs.setVictoriaButtonEnabled(it) } },
+                onSetDoubleTapToLock = { scope.launch { app.prefs.setDoubleTapToLock(it) } },
+                onSetSuggestOftenUsed = { scope.launch { app.prefs.setSuggestOftenUsed(it) } },
+                onSetSortByUsage = { scope.launch { app.prefs.setSortByUsage(it) } },
+                onSetAllowRotation = { scope.launch { app.prefs.setAllowRotation(it) } },
+                onSetHapticsEnabled = { scope.launch { app.prefs.setHapticsEnabled(it) } },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable("settings/look") {
+            val iconPacks = remember { app.iconPackRepository.getInstalledIconPacks() }
+            LookSettingsScreen(
+                niagaraConfig = niagaraConfig,
+                iconShape = iconShape,
+                themedIcons = themedIcons,
+                iconPacks = iconPacks,
+                iconPackPackage = iconPackPackage,
+                dimWallpaperAlpha = dimWallpaperAlpha,
+                hideStatusBar = hideStatusBar,
+                azStripVisibility = azStripVisibility,
+                showFavoriteLabels = showFavoriteLabels,
+                textColorMode = textColorMode,
+                font = font,
+                onOpenWallpapers = { navController.navigate("settings/wallpapers") },
+                onSetIconShape = { scope.launch { app.prefs.setIconShape(it); clearIconCache() } },
+                onSetThemedIcons = { scope.launch { app.prefs.setThemedIcons(it); clearIconCache() } },
+                onSetIconPack = { scope.launch { app.prefs.setIconPackPackage(it); clearIconCache() } },
+                onSetOffsetWallpaper = { scope.launch { app.prefs.setOffsetWallpaper(it) } },
+                onSetDimWallpaper = { on ->
+                    scope.launch { app.prefs.setDimWallpaperAlpha(if (on) 0.35f else 0f) }
+                },
+                onSetHideStatusBar = { scope.launch { app.prefs.setHideStatusBar(it) } },
+                onSetHideAlphabet = { hide ->
+                    scope.launch {
+                        app.prefs.setAzStripVisibility(
+                            if (hide) AzStripVisibility.NEVER else AzStripVisibility.ALWAYS
+                        )
+                    }
+                },
+                onSetHideFavouriteNames = { hide ->
+                    scope.launch { app.prefs.setShowFavoriteLabels(!hide) }
+                },
+                onSetDarkThemeMode = { scope.launch { app.prefs.setDarkThemeMode(it) } },
+                onSetTextColorMode = { scope.launch { app.prefs.setTextColorMode(it) } },
+                onSetFont = { scope.launch { app.prefs.setFont(it) } },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable("settings/wallpapers") {
+            WallpaperGalleryScreen(
+                selectedWallpaperId = niagaraConfig.selectedWallpaperId,
+                onSelectLauncherWallpaper = { id ->
+                    scope.launch { app.prefs.setSelectedWallpaperId(id) }
+                },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable("settings/music_apps") {
+            MusicAppsPickerScreen(
+                allApps = allApps,
+                selectedKeys = niagaraConfig.musicApps,
+                nameOverrides = nameOverrides,
+                onToggleApp = { key, selected ->
+                    scope.launch { app.prefs.setMusicApp(key, selected) }
+                },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable("settings/advanced") {
+            AdvancedSettingsScreen(
+                onOpenAppInfo = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                                .setData(Uri.fromParts("package", context.packageName, null))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                onExportSettings = { exportLauncher.launch("victoria-launcher-settings.json") },
+                onImportSettings = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                onOpenHomeSettings = {
+                    settingsTick++
+                    val opened = runCatching {
+                        context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+                        true
+                    }.getOrDefault(false)
+                    if (!opened) {
+                        runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                    }
+                },
+                onRestartLauncher = {
+                    clearIconCache()
+                    val restart = Intent(context, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    }
+                    runCatching { context.startActivity(restart) }
+                },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable("settings/all") {
             val iconPacks = remember { app.iconPackRepository.getInstalledIconPacks() }
             val listenerEnabled = remember(homeIntentTick) { isListenerEnabled(context) }
             SettingsScreen(

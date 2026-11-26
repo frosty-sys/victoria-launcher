@@ -5,9 +5,15 @@ import dev.victorialauncher.ui.common.topBarInsets
 import android.widget.Toast
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material.icons.filled.Widgets
@@ -70,8 +76,13 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +90,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material.icons.filled.Height
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -121,15 +133,19 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import dev.victorialauncher.data.AppInfo
 import dev.victorialauncher.data.EdgeSide
 import dev.victorialauncher.data.ShortcutSwipe
 import dev.victorialauncher.data.EntryKind
 import dev.victorialauncher.data.Folder
+import dev.victorialauncher.data.NiagaraConfig
 import dev.victorialauncher.data.QuickLaunchSlot
 import dev.victorialauncher.data.HomeAlignment
 import dev.victorialauncher.data.IconSide
 import dev.victorialauncher.data.HomePaddings
+import dev.victorialauncher.data.ScreenTimeSnapshot
 import dev.victorialauncher.data.folderToken
 import dev.victorialauncher.data.PaddingSlot
 import dev.victorialauncher.media.NowPlayingWidget
@@ -291,6 +307,14 @@ fun HomeScreen(
     onOpenCornerAssistant: () -> Unit = {},
     /** Where the corner button is in the window, or null when there is none to keep clear. */
     onCornerButtonBounds: (Rect?) -> Unit = {},
+    niagaraConfig: NiagaraConfig = NiagaraConfig(),
+    screenTime: ScreenTimeSnapshot = ScreenTimeSnapshot.Empty,
+    onRefreshScreenTime: () -> Unit = {},
+    externalAudioConnected: Boolean = false,
+    musicAppEntries: List<AppInfo> = emptyList(),
+    oftenUsedApps: List<AppInfo> = emptyList(),
+    onOpenAppSheet: ((AppInfo) -> Unit)? = null,
+    onOpenWallpapers: () -> Unit = {},
 ) {    // Appended at the point of showing rather than stored in the label, so a rename still
     // wins and turning this off needs no re-reading of every app.
     val workSuffix = stringResource(R.string.app_work_suffix)
@@ -857,6 +881,22 @@ fun HomeScreen(
                 Spacer(Modifier.height(6.dp))
             }
 
+            if ((niagaraConfig.showHomeClock || niagaraConfig.showScreenTimeWidget) && !editMode) {
+                VictoriaHeaderWidget(
+                    showClock = niagaraConfig.showHomeClock,
+                    showScreenTime = niagaraConfig.showScreenTimeWidget,
+                    screenTime = screenTime,
+                    onRefreshScreenTime = onRefreshScreenTime,
+                    contentColor = contentColor,
+                    alignment = alignment,
+                    sidePaddingDp = sidePaddingDp,
+                    modifier = Modifier
+                        .windowInsetsPadding(topBarInsets.only(WindowInsetsSides.Top))
+                        .padding(top = 18.dp, bottom = 12.dp)
+                        .then(stripInset),
+                )
+            }
+
             // With no widget on screen there is nothing above the favorites, so Now Playing
             // takes that slot instead.
             //
@@ -1133,7 +1173,14 @@ fun HomeScreen(
                             menuOffset = menuOffset,
                             touchPosition = touchPosition,
                             onLaunch = { onLaunch(item.app) },
-                            onOpenMenu = { offset -> menuOffset = offset; menuForKey = item.app.key },
+                            onOpenMenu = { offset ->
+                                if (item.app.kind == EntryKind.APP && onOpenAppSheet != null) {
+                                    onOpenAppSheet(item.app)
+                                } else {
+                                    menuOffset = offset
+                                    menuForKey = item.app.key
+                                }
+                            },
                             onDismissMenu = { menuForKey = null },
                             onMoveToFolder = { menuForKey = null; onMoveToFolder(item.app) },
                             onEditLayout = { menuForKey = null; onEditModeChange(true) },
@@ -1213,49 +1260,211 @@ fun HomeScreen(
                 }
                 }
             }
+
+            // Music apps automatically appear when headphones or Bluetooth speakers connect.
+            AnimatedVisibility(
+                visible = !editMode && externalAudioConnected && musicAppEntries.isNotEmpty(),
+                enter = fadeIn(tween(260)) + expandVertically(spring(stiffness = Spring.StiffnessMediumLow)),
+                exit = fadeOut(tween(180)) + shrinkVertically(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(stripInset)
+                        .padding(top = 14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = sidePaddingDp.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = alignment.arrangement(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Headphones,
+                            contentDescription = null,
+                            tint = contentColor.copy(alpha = 0.72f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.home_music_apps_title),
+                            color = contentColor.copy(alpha = 0.72f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    musicAppEntries.forEach { musicApp ->
+                        Spacer(Modifier.height(itemSpacingDp.dp))
+                        FavoriteRow(
+                            compactTapArea = compactTapArea,
+                            shortcutSwipe = shortcutSwipe,
+                            app = musicApp,
+                            label = displayName(musicApp),
+                            editMode = false,
+                            dragHandle = null,
+                            iconSizeDp = iconSizeDp,
+                            labelSizeSp = labelSizeSp,
+                            sidePaddingDp = sidePaddingDp,
+                            contentColor = contentColor,
+                            showLabels = showFavoriteLabels,
+                            alignment = alignment,
+                            iconSide = iconSide,
+                            menuExpanded = false,
+                            menuOffset = DpOffset.Zero,
+                            touchPosition = touchPosition,
+                            onLaunch = { onLaunch(musicApp) },
+                            onOpenMenu = { onOpenAppSheet?.invoke(musicApp) },
+                            onDismissMenu = {},
+                            onMoveToFolder = { onMoveToFolder(musicApp) },
+                            onEditLayout = { onEditModeChange(true) },
+                            onAppInfo = { onAppInfo(musicApp) },
+                            onUnpin = { onUnpinShortcut(musicApp) },
+                            onRemove = {},
+                            onEditIconName = { renameDialogFor = musicApp },
+                            onOpenSettings = onOpenSettings,
+                        )
+                    }
+                }
+            }
+
+            // Optional "Often used" suggestions section.
+            AnimatedVisibility(
+                visible = !editMode && niagaraConfig.suggestOftenUsed && oftenUsedApps.isNotEmpty(),
+                enter = fadeIn(tween(260)) + expandVertically(spring(stiffness = Spring.StiffnessMediumLow)),
+                exit = fadeOut(tween(180)) + shrinkVertically(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .then(stripInset)
+                        .padding(top = 14.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = sidePaddingDp.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = alignment.arrangement(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = contentColor.copy(alpha = 0.72f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.home_often_used_title),
+                            color = contentColor.copy(alpha = 0.72f),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    oftenUsedApps.forEach { suggested ->
+                        Spacer(Modifier.height(itemSpacingDp.dp))
+                        FavoriteRow(
+                            compactTapArea = compactTapArea,
+                            shortcutSwipe = shortcutSwipe,
+                            app = suggested,
+                            label = displayName(suggested),
+                            editMode = false,
+                            dragHandle = null,
+                            iconSizeDp = iconSizeDp,
+                            labelSizeSp = labelSizeSp,
+                            sidePaddingDp = sidePaddingDp,
+                            contentColor = contentColor,
+                            showLabels = showFavoriteLabels,
+                            alignment = alignment,
+                            iconSide = iconSide,
+                            menuExpanded = false,
+                            menuOffset = DpOffset.Zero,
+                            touchPosition = touchPosition,
+                            onLaunch = { onLaunch(suggested) },
+                            onOpenMenu = { onOpenAppSheet?.invoke(suggested) },
+                            onDismissMenu = {},
+                            onMoveToFolder = { onMoveToFolder(suggested) },
+                            onEditLayout = { onEditModeChange(true) },
+                            onAppInfo = { onAppInfo(suggested) },
+                            onUnpin = { onUnpinShortcut(suggested) },
+                            onRemove = {},
+                            onEditIconName = { renameDialogFor = suggested },
+                            onOpenSettings = onOpenSettings,
+                        )
+                    }
+                }
+            }
             }
         }
 
-        // A button in the corner nearest the thumb, for the one app reached often enough to
-        // deserve a target rather than a gesture. Nothing is drawn without an app chosen for
-        // it, and it steps aside in edit mode, where that corner belongs to Done.
-        if ((cornerButtonApp != null || cornerButtonIsSearch || cornerButtonIsAssistant) && !editMode) {
+        // Bottom-right Victoria Search FAB or custom corner button.
+        val showVictoriaSearchFab = cornerButtonIsSearch ||
+            (cornerButtonApp == null && !cornerButtonIsAssistant && niagaraConfig.victoriaButtonEnabled)
+        if ((cornerButtonApp != null || showVictoriaSearchFab || cornerButtonIsAssistant) && !editMode) {
             val corner = if (alignment == HomeAlignment.RIGHT) Alignment.BottomStart else Alignment.BottomEnd
             DisposableEffect(Unit) { onDispose { onCornerButtonBounds(null) } }
-            Box(
-                modifier = Modifier
-                    .align(corner)
-                    .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 24.dp)
-                    // Reported so the swipe edge can stop short of it, or a tap on it opens
-                    // the list instead (#113).
-                    .onGloballyPositioned { onCornerButtonBounds(it.boundsInWindow()) }
-                    .clip(CircleShape)
-                    .clickable {
-                        when {
-                            cornerButtonIsSearch -> onOpenCornerSearch()
-                            cornerButtonIsAssistant -> onOpenCornerAssistant()
-                            else -> cornerButtonApp?.let { onOpenCornerApp(it) }
+            if (showVictoriaSearchFab) {
+                val fabInteraction = remember { MutableInteractionSource() }
+                val fabPressed by fabInteraction.collectIsPressedAsState()
+                val fabScale by animateFloatAsState(
+                    targetValue = if (fabPressed) 0.9f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                    label = "victoriaFabScale",
+                )
+                FloatingActionButton(
+                    onClick = onOpenCornerSearch,
+                    interactionSource = fabInteraction,
+                    shape = CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
+                    modifier = Modifier
+                        .align(corner)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 22.dp, vertical = 22.dp)
+                        .onGloballyPositioned { onCornerButtonBounds(it.boundsInWindow()) }
+                        .graphicsLayer {
+                            scaleX = fabScale
+                            scaleY = fabScale
                         }
-                    }
-                    .padding(8.dp),
-            ) {
-                if (cornerButtonIsSearch) {
+                        .testTag("victoria_fab_button"),
+                ) {
                     Icon(
-                        Icons.Filled.Search,
+                        imageVector = Icons.Filled.Search,
                         contentDescription = stringResource(R.string.applist_search),
-                        tint = contentColor,
-                        modifier = Modifier.size(iconSizeDp.dp),
                     )
-                } else if (cornerButtonIsAssistant) {
-                    Icon(
-                        Icons.Filled.Mic,
-                        contentDescription = stringResource(R.string.settings_corner_assistant),
-                        tint = contentColor,
-                        modifier = Modifier.size(iconSizeDp.dp),
-                    )
-                } else {
-                    cornerButtonApp?.let { AppIcon(app = it, sizeDp = iconSizeDp) }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .align(corner)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 24.dp)
+                        // Reported so the swipe edge can stop short of it, or a tap on it opens
+                        // the list instead (#113).
+                        .onGloballyPositioned { onCornerButtonBounds(it.boundsInWindow()) }
+                        .clip(CircleShape)
+                        .clickable {
+                            when {
+                                cornerButtonIsAssistant -> onOpenCornerAssistant()
+                                else -> cornerButtonApp?.let { onOpenCornerApp(it) }
+                            }
+                        }
+                        .padding(8.dp),
+                ) {
+                    if (cornerButtonIsAssistant) {
+                        Icon(
+                            Icons.Filled.Mic,
+                            contentDescription = stringResource(R.string.settings_corner_assistant),
+                            tint = contentColor,
+                            modifier = Modifier.size(iconSizeDp.dp),
+                        )
+                    } else {
+                        cornerButtonApp?.let { AppIcon(app = it, sizeDp = iconSizeDp) }
+                    }
                 }
             }
         }
@@ -1279,6 +1488,11 @@ fun HomeScreen(
                 text = { Text(stringResource(R.string.home_choose_favorites)) },
                 leadingIcon = { Icon(Icons.Filled.Checklist, contentDescription = null) },
                 onClick = { backgroundMenu = false; onManageFavorites() },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.niagara_wallpapers)) },
+                leadingIcon = { Icon(Icons.Outlined.Wallpaper, contentDescription = null) },
+                onClick = { backgroundMenu = false; onOpenWallpapers() },
             )
             HorizontalDivider()
             DropdownMenuItem(
@@ -1355,6 +1569,11 @@ private fun FavoriteRow(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
+        label = "favoriteRowScale",
+    )
     val density = LocalDensity.current
     var shortcutMenu by remember { mutableStateOf(false) }
 
@@ -1364,6 +1583,10 @@ private fun FavoriteRow(
                 // Only the icon and name answer a tap when the row is narrowed to them; the
                 // rest of the line is the home screen again, not a button nobody can see.
                 .then(if (compactTapArea) Modifier.align(alignment.boxAlignment()) else Modifier.fillMaxWidth())
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
                 .padding(horizontal = (sidePaddingDp - 8).coerceAtLeast(0).dp)
                 .background(
                     color = if (pressed) contentColor.copy(alpha = 0.15f) else Color.Transparent,

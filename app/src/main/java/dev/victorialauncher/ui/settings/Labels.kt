@@ -92,8 +92,18 @@ fun HomeAlignment.labelRes(): Int = when (this) {
 fun IconShape.labelRes(): Int = when (this) {
     IconShape.SYSTEM -> R.string.icon_shape_system
     IconShape.CIRCLE -> R.string.icon_shape_circle
+    IconShape.SQUIRCLE -> R.string.icon_shape_squircle
     IconShape.ROUNDED -> R.string.icon_shape_rounded
+    IconShape.TEARDROP -> R.string.icon_shape_teardrop
+    IconShape.PEBBLE -> R.string.icon_shape_pebble
     IconShape.SQUARE -> R.string.icon_shape_square
+}
+
+@StringRes
+fun dev.victorialauncher.data.DarkThemeMode.labelRes(): Int = when (this) {
+    dev.victorialauncher.data.DarkThemeMode.SYSTEM -> R.string.dark_theme_system
+    dev.victorialauncher.data.DarkThemeMode.LIGHT -> R.string.dark_theme_light
+    dev.victorialauncher.data.DarkThemeMode.DARK -> R.string.dark_theme_dark
 }
 
 @StringRes

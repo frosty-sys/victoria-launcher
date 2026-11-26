@@ -2,6 +2,7 @@
 package dev.victorialauncher.ui.applist
 
 import androidx.compose.runtime.Immutable
+import dev.victorialauncher.data.AppCategory
 import dev.victorialauncher.data.AppInfo
 import dev.victorialauncher.data.EntryKind
 import dev.victorialauncher.data.Folder
@@ -9,6 +10,8 @@ import android.icu.text.Transliterator
 import android.os.Build
 import androidx.annotation.RequiresApi
 import java.text.Normalizer
+import kotlin.math.abs
+import kotlin.math.roundToLong
 
 /** Section tags, which only have to be distinct from each other and from no tag at all. */
 internal const val PRIVATE_SECTION = "private"
@@ -387,4 +390,191 @@ fun AppListModel.rankedBy(rank: (AppInfo) -> Int): AppListModel {
             ?.let { it to index }
     }
     return AppListModel(sorted, letterIndex)
+}
+
+/**
+ * Builds an [AppListModel] grouped into logical [AppCategory] sections (Social, Tools, Media, etc.)
+ * honoring user [categoryOverrides] and optional usage-based sorting inside each category.
+ */
+fun buildCategorizedAppListModel(
+    apps: List<AppInfo>,
+    hidden: Set<String>,
+    displayName: (AppInfo) -> String,
+    categoryOverrides: Map<String, AppCategory> = emptyMap(),
+    launchCounts: Map<String, Int> = emptyMap(),
+    collapsedCategories: Set<AppCategory> = emptySet(),
+): AppListModel {
+    val all = apps.filter { it.key !in hidden }
+    val padlock = all.filter { it.kind == EntryKind.PRIVATE_SPACE }
+    val visible = all.filterNot { it.kind == EntryKind.PRIVATE_SPACE }
+
+    val grouped = visible.groupBy { app -> categoryOverrides[app.key] ?: app.category }
+    val rows = mutableListOf<AppListRow>()
+    val index = mutableListOf<Pair<Char, Int>>()
+
+    AppCategory.entries.forEach { category ->
+        val members = grouped[category].orEmpty()
+        if (members.isEmpty()) return@forEach
+        val firstChar = category.displayName.first().uppercaseChar()
+        if (index.none { it.first == firstChar }) {
+            index += firstChar to rows.size
+        }
+        rows += AppListRow.Header("${category.displayName} (${members.size})")
+        if (category !in collapsedCategories) {
+            members.sortedWith(
+                compareByDescending<AppInfo> { launchCounts[it.key] ?: 0 }
+                    .thenBy { displayName(it).lowercase() }
+            ).forEach { app ->
+                rows += AppListRow.Entry(app, section = "cat:${category.name}")
+            }
+        }
+    }
+
+    val tailStart = rows.size
+    padlock.forEach { rows += AppListRow.Entry(it) }
+    return AppListModel(rows, index, tailStart)
+}
+
+/**
+ * Niagara-style instant search matching:
+ * - direct substring in app label, package name, or category name
+ * - word initials / acronym match (e.g. "yt" -> "YouTube", "wa" -> "WhatsApp", "gm" -> "Gmail")
+ * - ordered fuzzy subsequence match for queries >= 2 chars (e.g. "spty" -> "Spotify")
+ */
+fun fuzzySearchMatch(
+    name: String,
+    packageName: String,
+    categoryName: String,
+    term: String,
+): Boolean {
+    if (term.isEmpty()) return true
+    if (name.contains(term, ignoreCase = true)) return true
+    if (packageName.contains(term, ignoreCase = true)) return true
+    if (categoryName.contains(term, ignoreCase = true)) return true
+    if (matchesAcronym(name, term)) return true
+    if (term.length >= 2 && isOrderedSubsequence(name, term)) return true
+    return false
+}
+
+/** Lower rank is a stronger match for Niagara-style instant search. */
+fun fuzzySearchRank(
+    name: String,
+    packageName: String,
+    categoryName: String,
+    term: String,
+): Int = when {
+    name.startsWith(term, ignoreCase = true) -> 0
+    name.split(' ', '-', '_', '.').any { it.startsWith(term, ignoreCase = true) } -> 1
+    matchesAcronym(name, term) -> 2
+    name.contains(term, ignoreCase = true) -> 3
+    term.length >= 2 && isOrderedSubsequence(name, term) -> 4
+    categoryName.contains(term, ignoreCase = true) -> 5
+    packageName.contains(term, ignoreCase = true) -> 6
+    else -> 7
+}
+
+private fun matchesAcronym(name: String, term: String): Boolean {
+    val cleanTerm = term.lowercase().filter { it.isLetterOrDigit() }
+    if (cleanTerm.length < 2) return false
+    val initials = buildString {
+        var prevIsBoundary = true
+        for (i in name.indices) {
+            val c = name[i]
+            val isWordStart = prevIsBoundary && c.isLetterOrDigit()
+            val isCamelStart = i > 0 && c.isUpperCase() && name[i - 1].isLowerCase()
+            if (isWordStart || isCamelStart) append(c.lowercaseChar())
+            prevIsBoundary = !c.isLetterOrDigit()
+        }
+    }
+    return initials.startsWith(cleanTerm)
+}
+
+private fun isOrderedSubsequence(target: String, query: String): Boolean {
+    val q = query.lowercase().filter { !it.isWhitespace() }
+    if (q.isEmpty()) return true
+    val t = target.lowercase()
+    var qi = 0
+    for (ti in t.indices) {
+        if (t[ti] == q[qi]) {
+            qi++
+            if (qi == q.length) return true
+        }
+    }
+    return false
+}
+
+/**
+ * Evaluates simple arithmetic expressions directly inside Niagara-style search (e.g. "24*7",
+ * "150 / 4", "(12+8)*3"). Returns null if [query] is not a valid arithmetic expression with at
+ * least one operator.
+ */
+fun evaluateQuickMath(query: String): String? {
+    val expr = query.trim().replace('×', '*').replace('÷', '/').replace(" ", "")
+    if (expr.length < 3) return null
+    val hasOperator = expr.indexOfAny(charArrayOf('+', '-', '*', '/'), startIndex = 1) >= 0
+    if (!hasOperator) return null
+    if (!expr.all { it.isDigit() || it in "+-*/.()" }) return null
+    val result = runCatching { QuickMathParser(expr).parse() }.getOrNull() ?: return null
+    if (!result.isFinite()) return null
+    val rounded = result.roundToLong()
+    return if (abs(result - rounded.toDouble()) < 1e-9) {
+        rounded.toString()
+    } else {
+        "%.4f".format(result).trimEnd('0').trimEnd('.')
+    }
+}
+
+private class QuickMathParser(private val s: String) {
+    private var pos = 0
+
+    fun parse(): Double {
+        val v = parseExpression()
+        if (pos != s.length) error("Trailing tokens")
+        return v
+    }
+
+    private fun parseExpression(): Double {
+        var x = parseTerm()
+        while (pos < s.length) {
+            x = when (s[pos]) {
+                '+' -> { pos++; x + parseTerm() }
+                '-' -> { pos++; x - parseTerm() }
+                else -> return x
+            }
+        }
+        return x
+    }
+
+    private fun parseTerm(): Double {
+        var x = parseFactor()
+        while (pos < s.length) {
+            x = when (s[pos]) {
+                '*' -> { pos++; x * parseFactor() }
+                '/' -> {
+                    pos++
+                    val d = parseFactor()
+                    if (d == 0.0) error("Div by zero")
+                    x / d
+                }
+                else -> return x
+            }
+        }
+        return x
+    }
+
+    private fun parseFactor(): Double {
+        if (pos < s.length && s[pos] == '+') { pos++; return parseFactor() }
+        if (pos < s.length && s[pos] == '-') { pos++; return -parseFactor() }
+        if (pos < s.length && s[pos] == '(') {
+            pos++
+            val v = parseExpression()
+            if (pos >= s.length || s[pos] != ')') error("Unclosed paren")
+            pos++
+            return v
+        }
+        val start = pos
+        while (pos < s.length && (s[pos].isDigit() || s[pos] == '.')) pos++
+        if (start == pos) error("Expected number")
+        return s.substring(start, pos).toDouble()
+    }
 }

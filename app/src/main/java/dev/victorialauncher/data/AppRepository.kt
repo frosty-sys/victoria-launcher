@@ -117,9 +117,15 @@ class AppRepository(
                     .getOrNull()
                     .orEmpty()
                     .map { info ->
+                        val appLabel = info.label?.toString() ?: info.componentName.packageName
+                        val sysCat = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            info.applicationInfo.category
+                        } else {
+                            ApplicationInfo.CATEGORY_UNDEFINED
+                        }
                         AppInfo(
                             componentName = info.componentName,
-                            label = info.label?.toString() ?: info.componentName.packageName,
+                            label = appLabel,
                             user = user,
                             userSerial = serial,
                             work = work,
@@ -128,6 +134,11 @@ class AppRepository(
                             // An app timer that runs out suspends the package until tomorrow.
                             unavailable = profileOff ||
                                 (info.applicationInfo.flags and ApplicationInfo.FLAG_SUSPENDED) != 0,
+                            category = AppCategorizer.classify(
+                                packageName = info.componentName.packageName,
+                                label = appLabel,
+                                systemCategory = sysCat,
+                            ),
                         )
                     }
             }
@@ -744,6 +755,21 @@ class AppRepository(
     fun openAppInfo(packageName: String) {
         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
             data = Uri.fromParts("package", packageName, null)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
+    fun isSystemApp(packageName: String): Boolean = runCatching {
+        val info = pm.getApplicationInfo(packageName, 0)
+        (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0 &&
+            (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0
+    }.getOrDefault(false)
+
+    fun uninstallApp(app: AppInfo) {
+        if (app.kind != EntryKind.APP) return
+        val intent = Intent(Intent.ACTION_DELETE).apply {
+            data = Uri.fromParts("package", app.packageName, null)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(intent) }

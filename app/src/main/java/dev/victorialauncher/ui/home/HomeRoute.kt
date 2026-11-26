@@ -59,6 +59,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.victorialauncher.TypedKey
 import dev.victorialauncher.VictoriaApp
+import dev.victorialauncher.data.AppCategory
 import dev.victorialauncher.data.AppInfo
 import dev.victorialauncher.data.EntryKind
 import dev.victorialauncher.data.restoreConcealed
@@ -73,11 +74,15 @@ import dev.victorialauncher.data.HomeAlignment
 import dev.victorialauncher.data.IconSide
 import dev.victorialauncher.data.Folder
 import dev.victorialauncher.data.HomePaddings
+import dev.victorialauncher.data.NiagaraConfig
 import dev.victorialauncher.data.QuickLaunchSlot
 import dev.victorialauncher.data.PaddingSlot
+import dev.victorialauncher.data.ScreenTimeRepository
+import dev.victorialauncher.data.ScreenTimeSnapshot
 import dev.victorialauncher.data.folderToken
 import dev.victorialauncher.media.NowPlayingBus
 import dev.victorialauncher.media.isListenerEnabled
+import dev.victorialauncher.service.AudioDeviceMonitor
 import dev.victorialauncher.service.SystemUi
 import dev.victorialauncher.ui.applist.AppListModel
 import dev.victorialauncher.ui.applist.AppListScreen
@@ -88,7 +93,13 @@ import dev.victorialauncher.ui.applist.ScrubBand
 import dev.victorialauncher.ui.applist.ScrubberGeometry
 import dev.victorialauncher.ui.applist.ScrubState
 import dev.victorialauncher.ui.applist.buildAppListModel
+import dev.victorialauncher.ui.applist.buildCategorizedAppListModel
+import dev.victorialauncher.ui.common.AppActionBottomSheet
+import dev.victorialauncher.ui.common.AppShortcutMenu
+import dev.victorialauncher.ui.common.CategoryPickerDialog
+import dev.victorialauncher.ui.common.EditAppDialog
 import dev.victorialauncher.ui.common.FolderPickerDialog
+import dev.victorialauncher.ui.common.UsageBreakerDialog
 import dev.victorialauncher.widget.WidgetSlotActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -174,6 +185,8 @@ fun HomeRoute(
     /** Locks an open private space or asks for a locked one to be opened, off this thread. */
     onTogglePrivateSpace: () -> Unit,
     onNavigate: (String) -> Unit,
+    niagaraConfig: NiagaraConfig = NiagaraConfig(),
+    onSetCategoryOverride: (String, AppCategory?) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     // Read here because the models are built off the main thread, where a string resource
@@ -274,6 +287,86 @@ fun HomeRoute(
         }
     }
     val searchModel = hiddenSearchModel ?: listModel
+
+    val categorizedModel by produceState<AppListModel?>(
+        initialValue = null,
+        appsByKey,
+        hiddenApps,
+        nameOverrides,
+        niagaraConfig.autoCategorizeApps,
+        niagaraConfig.categoryOverrides,
+        if (settings.sortByUsage) launchCounts else emptyMap(),
+    ) {
+        value = if (!niagaraConfig.autoCategorizeApps) {
+            null
+        } else {
+            val apps = appsByKey.values.toList()
+            val counts = if (settings.sortByUsage) launchCounts else emptyMap()
+            withContext(Dispatchers.Default) {
+                buildCategorizedAppListModel(
+                    apps = apps,
+                    hidden = hiddenApps,
+                    displayName = { nameOverrides[it.key] ?: it.label },
+                    categoryOverrides = niagaraConfig.categoryOverrides,
+                    launchCounts = counts,
+                )
+            }
+        }
+    }
+
+    val externalAudioConnected by remember(context) {
+        AudioDeviceMonitor.externalAudioConnectedFlow(context)
+    }.collectAsState(initial = false)
+
+    var screenTimeRefreshTick by remember { mutableIntStateOf(0) }
+    val screenTime by produceState(
+        initialValue = ScreenTimeSnapshot.Empty,
+        screenTimeRefreshTick,
+        appsByKey,
+        nameOverrides,
+        homeIntentTick,
+    ) {
+        val labelsByPackage = appsByKey.values.associate {
+            it.packageName to (nameOverrides[it.key] ?: it.label)
+        }
+        value = withContext(Dispatchers.IO) {
+            ScreenTimeRepository.queryToday(context, labelsByPackage)
+        }
+    }
+
+    val musicAppEntries = remember(niagaraConfig.musicApps, appsByKey, nameOverrides) {
+        niagaraConfig.musicApps
+            .mapNotNull { appsByKey[it] }
+            .sortedBy { (nameOverrides[it.key] ?: it.label).lowercase() }
+    }
+
+    val oftenUsedApps = remember(
+        launchCounts,
+        appsByKey,
+        favoriteKeys,
+        hiddenApps,
+        niagaraConfig.suggestOftenUsed,
+    ) {
+        if (!niagaraConfig.suggestOftenUsed) {
+            emptyList()
+        } else {
+            val favSet = favoriteKeys.toSet()
+            launchCounts.asSequence()
+                .filter { it.value > 0 && it.key !in favSet && it.key !in hiddenApps }
+                .mapNotNull { (k, c) -> appsByKey[k]?.let { it to c } }
+                .sortedByDescending { it.second }
+                .take(3)
+                .map { it.first }
+                .toList()
+        }
+    }
+
+    var sheetForApp by remember { mutableStateOf<AppInfo?>(null) }
+    var categoryPickerFor by remember { mutableStateOf<AppInfo?>(null) }
+    var shortcutMenuFor by remember { mutableStateOf<AppInfo?>(null) }
+    var editDialogFor by remember { mutableStateOf<AppInfo?>(null) }
+    var usageBreakerPending by remember { mutableStateOf<Pair<AppInfo, Long>?>(null) }
+    val usageBreakerSnoozed = remember { mutableMapOf<String, Long>() }
 
     var appListVisible by remember { mutableStateOf(false) }
     var cornerButtonBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
@@ -415,16 +508,27 @@ fun HomeRoute(
     // The one place a row press is turned into something happening. Every row in the launcher
     // arrives here, so a row that is not an app is recognised once, here, rather than in each
     // of the four places a press is wired up.
-    fun launchEntry(entry: AppInfo): Boolean = when (entry.kind) {
-        // Handed off rather than done here: locking or unlocking is several binder calls and
-        // possibly the system's own authentication screen, which is not a press's work to do
-        // on the main thread. True because the press was acted on — there is simply nothing
-        // coming to the foreground to wait for.
-        EntryKind.PRIVATE_SPACE -> {
-            onTogglePrivateSpace()
-            true
+    fun launchEntry(entry: AppInfo, bypassUsageBreaker: Boolean = false): Boolean {
+        if (!bypassUsageBreaker && entry.kind == EntryKind.APP && niagaraConfig.usageBreakerEnabled && screenTime.hasPermission) {
+            val usedMs = screenTime.perPackageMs[entry.packageName] ?: 0L
+            val limitMs = niagaraConfig.usageBreakerMinutes * 60_000L
+            val snoozeUntil = usageBreakerSnoozed[entry.packageName] ?: 0L
+            if (usedMs >= limitMs && System.currentTimeMillis() > snoozeUntil) {
+                usageBreakerPending = entry to usedMs
+                return false
+            }
         }
-        else -> app.appRepository.launch(entry)
+        return when (entry.kind) {
+            // Handed off rather than done here: locking or unlocking is several binder calls and
+            // possibly the system's own authentication screen, which is not a press's work to do
+            // on the main thread. True because the press was acted on — there is simply nothing
+            // coming to the foreground to wait for.
+            EntryKind.PRIVATE_SPACE -> {
+                onTogglePrivateSpace()
+                true
+            }
+            else -> app.appRepository.launch(entry)
+        }
     }
 
     LaunchedEffect(settings.edgeSide) { scrub.syncRestingSide(settings.edgeSide) }
@@ -484,7 +588,10 @@ fun HomeRoute(
                 // later departure.
                 Lifecycle.Event.ON_PAUSE ->
                     if (keepListThroughPause) keepListThroughPause = false else closeAppList(snap = true)
-                Lifecycle.Event.ON_RESUME -> keepListThroughPause = false
+                Lifecycle.Event.ON_RESUME -> {
+                    keepListThroughPause = false
+                    screenTimeRefreshTick++
+                }
                 else -> Unit
             }
         }
@@ -577,11 +684,13 @@ fun HomeRoute(
             .fillMaxSize()
             .onSizeChanged { viewportHeightPx = it.height },
     ) {
-        // Hidden entirely while the list is up, so only the wallpaper sits behind it — and
-        // kept composed the same way, so coming back is instant.
-        // Opening answers a finger on the edge and must not lag behind it, so it snaps. Coming
-        // back gets a short decelerating fade: the wallpaper is already there, so this is only
-        // the icons settling in, and cutting them in on a single frame is what read as a jolt.
+        // Built-in 4K wallpaper layer (only renders when the user selected an in-app wallpaper).
+        InAppWallpaperLayer(
+            wallpaperId = niagaraConfig.selectedWallpaperId,
+            offsetWallpaper = niagaraConfig.offsetWallpaper,
+            appListOpen = appListVisible,
+        )
+
         val homeAlpha by animateFloatAsState(
             targetValue = if (appListVisible) 0f else 1f,
             animationSpec = if (appListVisible || snapHome) {
@@ -591,13 +700,15 @@ fun HomeRoute(
             },
             label = "homeAlpha",
         )
+        val homeScale by animateFloatAsState(
+            targetValue = if (appListVisible) 0.94f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            label = "homeScale",
+        )
 
-        // One dim for the wallpaper, belonging to neither screen and drawn under both.
-        //
-        // Each screen used to carry its own, which meant a handover rather than a change: on
-        // the way back the list's faded out with the list while the home screen's was still
-        // faded in, so a home dim of 80% and a list dim of 25% went 25 to nothing to 80. One
-        // layer moving between the two values has nothing to hand over.
         val wallpaperDim by animateFloatAsState(
             targetValue = when {
                 // The range is set against the wallpaper itself.
@@ -621,7 +732,11 @@ fun HomeRoute(
         }
         Box(
             modifier = Modifier
-                .graphicsLayer { alpha = homeAlpha }
+                .graphicsLayer {
+                    alpha = homeAlpha * homeContentAlpha
+                    scaleX = homeScale
+                    scaleY = homeScale
+                }
                 .then(
                     // Hidden, but still laid out: an AppWidgetHostView that is never placed
                     // loses its layout and comes back with its text collapsed.
@@ -638,11 +753,7 @@ fun HomeRoute(
                     } else {
                         Modifier
                     }
-                )
-                // Setting the range takes the home screen out of the picture entirely, edit
-                // layout's own controls with it. The band is judged against the wallpaper it
-                // will sit on, not against the chrome it happens to overlap.
-                .graphicsLayer { alpha = homeContentAlpha },
+                ),
         ) {
             HomeScreen(
                 stripInsetSide = if (!stripAlwaysVisible) null else settings.edgeSide,
@@ -851,6 +962,14 @@ fun HomeRoute(
                 onAppInfo = { app.appRepository.openAppInfo(it) },
                 onUnpinShortcut = { app.appRepository.unpin(it) },
                 onOpenSettings = { onNavigate("settings") },
+                niagaraConfig = niagaraConfig,
+                screenTime = screenTime,
+                onRefreshScreenTime = { screenTimeRefreshTick++ },
+                externalAudioConnected = externalAudioConnected,
+                musicAppEntries = musicAppEntries,
+                oftenUsedApps = oftenUsedApps,
+                onOpenAppSheet = { sheetForApp = it },
+                onOpenWallpapers = { onNavigate("settings/wallpapers") },
             )
         }
 
@@ -976,6 +1095,10 @@ fun HomeRoute(
                 onQueryChange = { appListQuery = it },
                 alignment = settings.appListAlignment,
                 iconSide = settings.iconSide,
+                categorizedModel = categorizedModel,
+                autoCategorize = niagaraConfig.autoCategorizeApps,
+                categoryOverrides = niagaraConfig.categoryOverrides,
+                onOpenAppSheet = { sheetForApp = it },
             )
         }
 
@@ -1056,6 +1179,114 @@ fun HomeRoute(
                     folderPickerFor = null
                 },
                 onDismiss = { folderPickerFor = null },
+            )
+        }
+
+        sheetForApp?.let { target ->
+            val effectiveCategory = niagaraConfig.categoryOverrides[target.key] ?: target.category
+            val isFav = target.key in favoriteKeys
+            val isHidden = target.key in hiddenApps
+            AppActionBottomSheet(
+                app = target,
+                displayName = nameOverrides[target.key] ?: target.label,
+                effectiveCategory = effectiveCategory,
+                isFavorite = isFav,
+                favoritesEditable = settings.favoritesSource == FavoritesSource.MANUAL,
+                isHidden = isHidden,
+                todayUsageMs = screenTime.perPackageMs[target.packageName],
+                onDismiss = { sheetForApp = null },
+                onToggleFavorite = {
+                    scope.launch {
+                        if (isFav) app.prefs.removeFavorite(target.key)
+                        else app.prefs.addFavorite(target.key)
+                    }
+                },
+                onAppInfo = { app.appRepository.openAppInfo(target) },
+                onScreenTime = {
+                    if (screenTime.hasPermission) {
+                        ScreenTimeRepository.openDigitalWellbeing(context)
+                    } else {
+                        ScreenTimeRepository.openUsageAccessSettings(context)
+                    }
+                },
+                onAddToCategory = { categoryPickerFor = target },
+                onUninstall = { app.appRepository.uninstallApp(target) },
+                onOpenShortcuts = { shortcutMenuFor = target },
+                onEditIconAndName = { editDialogFor = target },
+                onToggleHidden = {
+                    scope.launch { app.prefs.setHidden(target.key, !isHidden) }
+                },
+                onOpenSettings = {
+                    closeAppList()
+                    onNavigate("settings")
+                },
+            )
+        }
+
+        categoryPickerFor?.let { target ->
+            val currentOverride = niagaraConfig.categoryOverrides[target.key]
+            CategoryPickerDialog(
+                appLabel = nameOverrides[target.key] ?: target.label,
+                currentCategory = currentOverride ?: target.category,
+                hasOverride = currentOverride != null,
+                folders = folders,
+                onSelectCategory = { picked ->
+                    onSetCategoryOverride(target.key, picked)
+                    categoryPickerFor = null
+                },
+                onMoveToFolder = {
+                    categoryPickerFor = null
+                    folderPickerFor = target
+                },
+                onDismiss = { categoryPickerFor = null },
+            )
+        }
+
+        shortcutMenuFor?.let { target ->
+            Box(modifier = Modifier.align(Alignment.Center)) {
+                AppShortcutMenu(
+                    app = target,
+                    expanded = true,
+                    labelSizeSp = settings.labelSizeSp,
+                    onDismiss = { shortcutMenuFor = null },
+                )
+            }
+        }
+
+        editDialogFor?.let { target ->
+            EditAppDialog(
+                currentName = nameOverrides[target.key] ?: target.label,
+                onConfirmName = { name ->
+                    scope.launch { app.prefs.setNameOverride(target.key, name) }
+                    editDialogFor = null
+                },
+                onChangeIcon = { name ->
+                    val currentName = nameOverrides[target.key] ?: target.label
+                    if (name.trim() != currentName) {
+                        scope.launch { app.prefs.setNameOverride(target.key, name.trim()) }
+                    }
+                    closeAppList()
+                    onNavigate(iconPickerRoute(target.key))
+                    editDialogFor = null
+                },
+                onDismiss = { editDialogFor = null },
+            )
+        }
+
+        usageBreakerPending?.let { (target, usedMs) ->
+            UsageBreakerDialog(
+                appName = nameOverrides[target.key] ?: target.label,
+                todayUsageMs = usedMs,
+                onTakeBreak = { usageBreakerPending = null },
+                onContinueAnyway = {
+                    // Snooze usage breaker for this package for 15 minutes
+                    usageBreakerSnoozed[target.packageName] = System.currentTimeMillis() + 15 * 60_000L
+                    usageBreakerPending = null
+                    val acted = launchEntry(target, bypassUsageBreaker = true)
+                    if (appListVisible) {
+                        if (acted) closeAfterLaunch() else closeAppList()
+                    }
+                },
             )
         }
 

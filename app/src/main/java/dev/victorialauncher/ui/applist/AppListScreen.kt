@@ -69,8 +69,11 @@ import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -121,6 +124,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.testTag
+import dev.victorialauncher.data.AppCategory
 import dev.victorialauncher.data.AppInfo
 import dev.victorialauncher.data.EdgeSide
 import dev.victorialauncher.data.RippleParams
@@ -301,6 +306,10 @@ fun AppListScreen(
     onQueryChange: (String) -> Unit,
     alignment: HomeAlignment,
     iconSide: IconSide,
+    categorizedModel: AppListModel? = null,
+    autoCategorize: Boolean = false,
+    categoryOverrides: Map<String, AppCategory> = emptyMap(),
+    onOpenAppSheet: ((AppInfo) -> Unit)? = null,
 ) {
     // Appended at the point of showing rather than stored in the label, so a rename still
     // wins and turning this off needs no re-reading of every app.
@@ -336,24 +345,31 @@ fun AppListScreen(
     // Searching is a different mode from scrubbing: the letters shrink to whatever matched,
     // so the strip is hidden and placement stays out of it until the query is cleared.
     val searching = searchEnabled && query.isNotBlank()
+    var showCategories by remember(autoCategorize) { mutableStateOf(autoCategorize) }
+    val activeCategoryView = !searching && autoCategorize && showCategories && categorizedModel != null
+    val baseModel = if (activeCategoryView) categorizedModel!! else model
+
+    val quickMathResult = remember(query, searching) {
+        if (searching) evaluateQuickMath(query) else null
+    }
+
     // The touch zone is there with the letters hidden, so what has to be cleared is its
     // width, never mind whether anything is drawn in it.
     val stripInset = maxOf(STRIP_INSET, edgeZoneWidthDp.dp)
-    val displayModel = remember(model, searchModel, query, searchEnabled) {
+    val displayModel = remember(baseModel, searchModel, query, searchEnabled, categoryOverrides) {
         if (!searching) {
-            model
+            baseModel
         } else {
             val term = query.trim()
             searchModel
                 .filtered { app ->
-                    displayName(app).contains(term, ignoreCase = true) ||
-                        // An app names itself in the language of the device, so on a Japanese
-                        // phone Settings calls itself 設定 and no amount of typing "settings"
-                        // reaches it. Package names are ASCII almost without exception, so the
-                        // English word is usually sitting right there in com.android.settings.
-                        app.componentName.packageName.contains(term, ignoreCase = true)
+                    val catName = (categoryOverrides[app.key] ?: app.category).displayName
+                    fuzzySearchMatch(displayName(app), app.componentName.packageName, catName, term)
                 }
-                .rankedBy { searchRank(displayName(it), it.componentName.packageName, term) }
+                .rankedBy { app ->
+                    val catName = (categoryOverrides[app.key] ?: app.category).displayName
+                    fuzzySearchRank(displayName(app), app.componentName.packageName, catName, term)
+                }
         }
     }
     // Animated rather than switched, so an end does not snap from crisp to faded the moment
@@ -1211,6 +1227,32 @@ fun AppListScreen(
                     .focusRequester(searchFocus),
             )
         }
+        if (autoCategorize && !searching && categorizedModel != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = if (edgeSide != EdgeSide.RIGHT) stripInset else 20.dp,
+                        end = if (edgeSide != EdgeSide.LEFT) stripInset else 20.dp,
+                        top = 4.dp,
+                        bottom = 2.dp,
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = !showCategories,
+                    onClick = { showCategories = false },
+                    label = { Text(stringResource(R.string.applist_view_az)) },
+                    modifier = Modifier.testTag("applist_mode_az"),
+                )
+                FilterChip(
+                    selected = showCategories,
+                    onClick = { showCategories = true },
+                    label = { Text(stringResource(R.string.applist_view_categories)) },
+                    modifier = Modifier.testTag("applist_mode_categories"),
+                )
+            }
+        }
         Box(modifier = Modifier.weight(1f)) {
         CompositionLocalProvider(LocalOverscrollConfiguration provides null) {
         LazyColumn(
@@ -1287,6 +1329,37 @@ fun AppListScreen(
                 )
             },
         ) {
+            if (quickMathResult != null) {
+                item(key = "quickmath") {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 6.dp)
+                            .testTag("search_quick_math_card"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Calculate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                text = "= $quickMathResult",
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                fontSize = (labelSizeSp + 4).sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
+
             if (searching && webSearchFallback && displayModel.rows.isEmpty()) {
                 item(key = "websearch") {
                     val term = query.trim()
@@ -1376,7 +1449,14 @@ fun AppListScreen(
                         menuOffset = menuOffset,
                         touchPosition = touchPosition,
                         onLaunch = { onLaunch(row.app) },
-                        onLongPress = { offset -> menuOffset = offset; menuForKey = rowKey(row) },
+                        onLongPress = { offset ->
+                            if (row.app.kind == EntryKind.APP && onOpenAppSheet != null) {
+                                onOpenAppSheet(row.app)
+                            } else {
+                                menuOffset = offset
+                                menuForKey = rowKey(row)
+                            }
+                        },
                         onDismissMenu = { menuForKey = null },
                         onSetFavorite = { onSetFavorite(row.app, it) },
                         onEdit = { editDialogFor = row.app },
@@ -1398,11 +1478,18 @@ fun AppListScreen(
             // apps that is not an app, and someone who knows the long press is there has no
             // use for it.
             if (showSettingsRow) item(key = "settings", contentType = "settings") {
-                // Set apart from the apps above it: it is the one row here that is not one.
                 Spacer(Modifier.height(SETTINGS_ROW_GAP))
+                HorizontalDivider(
+                    modifier = Modifier
+                        .padding(horizontal = 28.dp)
+                        .graphicsLayer { alpha = othersAlpha * 0.4f },
+                    color = contentColor.copy(alpha = 0.25f),
+                )
+                Spacer(Modifier.height(8.dp))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .testTag("applist_victoria_settings_row")
                         .graphicsLayer { alpha = othersAlpha }
                         .clickable(onClick = onOpenSettings)
                         .heightIn(min = MIN_ROW_HEIGHT)
@@ -1417,18 +1504,20 @@ fun AppListScreen(
                     if (alignment == HomeAlignment.RIGHT) {
                         Text(
                             stringResource(R.string.action_open_settings),
-                            color = contentColor.copy(alpha = 0.8f),
+                            color = contentColor.copy(alpha = 0.85f),
                             fontSize = labelSizeSp.sp,
+                            fontWeight = FontWeight.Medium,
                         )
                         Spacer(Modifier.width(16.dp))
-                        Icon(Icons.Filled.Settings, contentDescription = null, tint = contentColor.copy(alpha = 0.8f))
+                        Icon(Icons.Filled.Settings, contentDescription = null, tint = contentColor.copy(alpha = 0.85f))
                     } else {
-                        Icon(Icons.Filled.Settings, contentDescription = null, tint = contentColor.copy(alpha = 0.8f))
+                        Icon(Icons.Filled.Settings, contentDescription = null, tint = contentColor.copy(alpha = 0.85f))
                         Spacer(Modifier.width(16.dp))
                         Text(
                             stringResource(R.string.action_open_settings),
-                            color = contentColor.copy(alpha = 0.8f),
+                            color = contentColor.copy(alpha = 0.85f),
                             fontSize = labelSizeSp.sp,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                 }
@@ -1489,13 +1578,19 @@ fun AppListScreen(
             )
         }
 
-        // Bubble for the current letter, dragged out from the strip and springing back.
+        // Bubble for the current letter, dragged out from the strip with spring pop.
+        val bubbleScale by animateFloatAsState(
+            targetValue = if (scrubLetter != null) 1f else 0.72f,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+            label = "scrubBubbleScale",
+        )
         if (scrubLetter != null && scrubBubbleShape != ScrubBubbleShape.HIDDEN) {
             val bubble = 72.dp
             val halfPx = with(density) { (bubble / 2).toPx() }
             val insetPx = with(density) { scrubBubbleInsetDp(scrubReach).dp.toPx() }
             Surface(
-                color = Color.Black.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.94f),
+                shadowElevation = 8.dp,
                 shape = when (scrubBubbleShape) {
                     ScrubBubbleShape.CIRCLE -> CircleShape
                     ScrubBubbleShape.SQUARE -> RectangleShape
@@ -1511,12 +1606,16 @@ fun AppListScreen(
                         )
                     }
                     .size(bubble)
-                    .graphicsLayer { alpha = lettersAlpha.value },
+                    .graphicsLayer {
+                        alpha = lettersAlpha.value
+                        scaleX = bubbleScale
+                        scaleY = bubbleScale
+                    },
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Text(
                         scrubLetter.toString(),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         fontSize = 30.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -1584,6 +1683,11 @@ private fun AppRow(
     // wallpaper, and without any feedback a tap that did register reads as one that didn't.
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
+        label = "appRowScale",
+    )
     val density = LocalDensity.current
     var shortcutMenu by remember { mutableStateOf(false) }
 
@@ -1591,6 +1695,10 @@ private fun AppRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
                 // Ahead of the inset, so the long-press menu is still placed against the
                 // whole row rather than 20dp to the left of the finger.
                 .recordTouchPosition(touchPosition)
