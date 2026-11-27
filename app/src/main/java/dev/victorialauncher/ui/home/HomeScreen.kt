@@ -310,6 +310,10 @@ fun HomeScreen(
     niagaraConfig: NiagaraConfig = NiagaraConfig(),
     screenTime: ScreenTimeSnapshot = ScreenTimeSnapshot.Empty,
     onRefreshScreenTime: () -> Unit = {},
+    onRemoveHomeClock: () -> Unit = {},
+    onUpdateClockLayout: (topOffsetDp: Int, scale: Float) -> Unit = { _, _ -> },
+    onRemoveScreenTimeWidget: () -> Unit = {},
+    onUpdateScreenTimeLayout: (topOffsetDp: Int, scale: Float) -> Unit = { _, _ -> },
     externalAudioConnected: Boolean = false,
     musicAppEntries: List<AppInfo> = emptyList(),
     oftenUsedApps: List<AppInfo> = emptyList(),
@@ -885,11 +889,21 @@ fun HomeScreen(
                 VictoriaHeaderWidget(
                     showClock = niagaraConfig.showHomeClock,
                     showScreenTime = niagaraConfig.showScreenTimeWidget,
+                    clockTopOffsetDp = niagaraConfig.clockTopOffsetDp,
+                    clockScale = niagaraConfig.clockScale,
+                    screenTimeTopOffsetDp = niagaraConfig.screenTimeTopOffsetDp,
+                    screenTimeScale = niagaraConfig.screenTimeScale,
+                    onRemoveClock = onRemoveHomeClock,
+                    onUpdateClockLayout = onUpdateClockLayout,
+                    onRemoveScreenTime = onRemoveScreenTimeWidget,
+                    onUpdateScreenTimeLayout = onUpdateScreenTimeLayout,
                     screenTime = screenTime,
                     onRefreshScreenTime = onRefreshScreenTime,
                     contentColor = contentColor,
                     alignment = alignment,
                     sidePaddingDp = sidePaddingDp,
+                    hapticsEnabled = hapticsEnabled,
+                    homeIntentTick = homeIntentTick,
                     modifier = Modifier
                         .windowInsetsPadding(topBarInsets.only(WindowInsetsSides.Top))
                         .padding(top = 18.dp, bottom = 12.dp)

@@ -266,6 +266,10 @@ class Prefs(private val context: Context) {
         val DARK_THEME_MODE = stringPreferencesKey("dark_theme_mode")
         val SHOW_HOME_CLOCK = booleanPreferencesKey("show_home_clock")
         val SHOW_SCREEN_TIME_WIDGET = booleanPreferencesKey("show_screen_time_widget")
+        val CLOCK_TOP_OFFSET_DP = intPreferencesKey("clock_top_offset_dp")
+        val CLOCK_SCALE = floatPreferencesKey("clock_scale")
+        val SCREEN_TIME_TOP_OFFSET_DP = intPreferencesKey("screen_time_top_offset_dp")
+        val SCREEN_TIME_SCALE = floatPreferencesKey("screen_time_scale")
         val AUTO_CATEGORIZE_APPS = booleanPreferencesKey("auto_categorize_apps")
         val CATEGORY_OVERRIDES = stringPreferencesKey("category_overrides")
         val SUGGEST_OFTEN_USED = booleanPreferencesKey("suggest_often_used")
@@ -1584,6 +1588,10 @@ class Prefs(private val context: Context) {
                 ?: DarkThemeMode.SYSTEM,
             showHomeClock = pref[Keys.SHOW_HOME_CLOCK] ?: true,
             showScreenTimeWidget = pref[Keys.SHOW_SCREEN_TIME_WIDGET] ?: true,
+            clockTopOffsetDp = (pref[Keys.CLOCK_TOP_OFFSET_DP] ?: 0).coerceIn(0, 220),
+            clockScale = (pref[Keys.CLOCK_SCALE] ?: 1.0f).coerceIn(0.65f, 1.85f),
+            screenTimeTopOffsetDp = (pref[Keys.SCREEN_TIME_TOP_OFFSET_DP] ?: 0).coerceIn(0, 220),
+            screenTimeScale = (pref[Keys.SCREEN_TIME_SCALE] ?: 1.0f).coerceIn(0.75f, 1.65f),
             autoCategorizeApps = pref[Keys.AUTO_CATEGORIZE_APPS] ?: false,
             categoryOverrides = parsedOverrides,
             suggestOftenUsed = pref[Keys.SUGGEST_OFTEN_USED] ?: false,
@@ -1606,6 +1614,20 @@ class Prefs(private val context: Context) {
 
     suspend fun setShowScreenTimeWidget(v: Boolean) {
         context.dataStore.edit { it[Keys.SHOW_SCREEN_TIME_WIDGET] = v }
+    }
+
+    suspend fun setClockLayout(topOffsetDp: Int, scale: Float) {
+        context.dataStore.edit {
+            it[Keys.CLOCK_TOP_OFFSET_DP] = topOffsetDp.coerceIn(0, 220)
+            it[Keys.CLOCK_SCALE] = scale.coerceIn(0.65f, 1.85f)
+        }
+    }
+
+    suspend fun setScreenTimeLayout(topOffsetDp: Int, scale: Float) {
+        context.dataStore.edit {
+            it[Keys.SCREEN_TIME_TOP_OFFSET_DP] = topOffsetDp.coerceIn(0, 220)
+            it[Keys.SCREEN_TIME_SCALE] = scale.coerceIn(0.75f, 1.65f)
+        }
     }
 
     suspend fun setAutoCategorizeApps(v: Boolean) {

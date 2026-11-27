@@ -501,6 +501,8 @@
     <string name="screen_time_title">Screen time</string>
     <string name="screen_time_enable">Enable usage access</string>
     <string name="screen_time_no_data">No usage yet today</string>
+    <string name="widget_action_remove">Remove</string>
+    <string name="widget_action_reset_layout">Reset size &amp; position</string>
     <string name="usage_breaker_dialog_title">Take a breather?</string>
     <string name="usage_breaker_take_break">Take a break</string>
     <string name="usage_breaker_continue">Open anyway</string>

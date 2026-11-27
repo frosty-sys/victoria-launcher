@@ -965,6 +965,18 @@ fun HomeRoute(
                 niagaraConfig = niagaraConfig,
                 screenTime = screenTime,
                 onRefreshScreenTime = { screenTimeRefreshTick++ },
+                onRemoveHomeClock = {
+                    scope.launch { app.prefs.setShowHomeClock(false) }
+                },
+                onUpdateClockLayout = { topOffsetDp, scale ->
+                    scope.launch { app.prefs.setClockLayout(topOffsetDp, scale) }
+                },
+                onRemoveScreenTimeWidget = {
+                    scope.launch { app.prefs.setShowScreenTimeWidget(false) }
+                },
+                onUpdateScreenTimeLayout = { topOffsetDp, scale ->
+                    scope.launch { app.prefs.setScreenTimeLayout(topOffsetDp, scale) }
+                },
                 externalAudioConnected = externalAudioConnected,
                 musicAppEntries = musicAppEntries,
                 oftenUsedApps = oftenUsedApps,
